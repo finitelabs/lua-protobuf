@@ -955,6 +955,41 @@ local function selftest()
     pb.encode(Schema, repeatedStringSchema, { tags = { "ok", 42 } })
   end, "length%-delimited", "error: number element in repeated string field")
 
+  -- A buffer that ends mid-field must raise rather than decode to partial data.
+  local truncatedReads = {
+    { "varint, empty buffer", pb.decode_varint, "" },
+    { "varint, continuation bit on last byte", pb.decode_varint, from_hex("96") },
+    { "varint64, continuation bit on last byte", pb.decode_varint64, from_hex("FFFF") },
+    { "fixed32, 3 of 4 bytes", pb.decode_fixed32, from_hex("010203") },
+    { "fixed64, 7 of 8 bytes", pb.decode_fixed64, from_hex("01020304050607") },
+    { "float, 3 of 4 bytes", pb.decode_float, from_hex("0000C0") },
+    { "double, 7 of 8 bytes", pb.decode_double, from_hex("00000000000000") },
+    { "length-delimited, 3 of 5 bytes", pb.decode_length_delimited, from_hex("05616263") },
+    { "length-delimited, length cut short", pb.decode_length_delimited, from_hex("80") },
+  }
+  for _, case in ipairs(truncatedReads) do
+    assert_error(function()
+      case[2](case[3], 1)
+    end, "Truncated input", "error: truncated " .. case[1])
+  end
+
+  local stringEncoded = pb.encode(Schema, stringSchema, { text = "hello" })
+  assert_error(function()
+    pb.decode(Schema, stringSchema, stringEncoded:sub(1, -2))
+  end, "Truncated input", "error: truncated known string field")
+
+  -- Unknown fields are skipped by length, which must not run past the buffer either.
+  local truncatedUnknown = {
+    { "fixed32", "0801" .. "15AABB" },
+    { "fixed64", "0801" .. "11AABBCC" },
+    { "length-delimited", "0801" .. "1205AABB" },
+  }
+  for _, case in ipairs(truncatedUnknown) do
+    assert_error(function()
+      pb.decode(Schema, oneField, from_hex(case[2]))
+    end, "Truncated input", "error: truncated unknown " .. case[1] .. " field")
+  end
+
   -- ============================================================================
   -- SUMMARY
   -- ============================================================================
