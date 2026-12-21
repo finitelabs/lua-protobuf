@@ -207,10 +207,11 @@ end
 --- @param pos integer The position of the first byte needed.
 --- @param count integer The number of bytes needed.
 local function require_bytes(buffer, pos, count)
-  if pos + count - 1 > #buffer then
+  -- Where Lua has 64-bit integers (5.3+), a length of 2^63 or more is negative here and pos + count can wrap.
+  if count < 0 or count > #buffer - pos + 1 then
     error(
       string.format(
-        "Truncated input: need %d bytes at position %d, %d available",
+        "Truncated input: need %.0f bytes at position %d, %d available",
         count,
         pos,
         math.max(#buffer - pos + 1, 0)

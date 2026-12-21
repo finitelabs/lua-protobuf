@@ -990,6 +990,39 @@ local function selftest()
     end, "Truncated input", "error: truncated unknown " .. case[1] .. " field")
   end
 
+  -- A length near 2^64 wraps where Lua has 64-bit integers, and one that wraps to minus the bytes just read sends an
+  -- unknown field's skip back to its own key forever. The hook turns that into a failure instead of a hang.
+  local hugeLengths = {
+    { "2^63 - 1", "FFFFFFFFFFFFFFFF7F" },
+    { "2^63", "80808080808080808001" },
+    { "2^64 - 11, back to the key", "F5FFFFFFFFFFFFFFFF01" },
+    { "2^64 - 1", "FFFFFFFFFFFFFFFFFF01" },
+  }
+  local function assert_bounded_error(fn, pattern, name)
+    assert_error(function()
+      if debug and debug.sethook then
+        debug.sethook(function()
+          error("still decoding")
+        end, "", 1000000)
+      end
+      local ok, err = pcall(fn)
+      if debug and debug.sethook then
+        debug.sethook()
+      end
+      if not ok then
+        error(err, 0)
+      end
+    end, pattern, name)
+  end
+  for _, case in ipairs(hugeLengths) do
+    assert_bounded_error(function()
+      pb.decode_length_delimited(from_hex(case[2]), 1)
+    end, "Truncated input", "error: length " .. case[1])
+    assert_bounded_error(function()
+      pb.decode(Schema, oneField, from_hex("12" .. case[2]))
+    end, "Truncated input", "error: unknown field of length " .. case[1])
+  end
+
   -- ============================================================================
   -- SUMMARY
   -- ============================================================================
